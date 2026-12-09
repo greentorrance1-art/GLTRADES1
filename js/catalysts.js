@@ -4,8 +4,9 @@
 //                Decision 2:00 PM, Fed Chair press conference 2:30 PM, on day 2.
 //                Oct 26-27, 2027 is a strategy meeting with NO rate decision, so it is left out.
 //   BLS:         bls.gov/schedule/2027 (CPI, Jobs report, PPI), 8:30 AM.
+//   BEA:         bea.gov/news/schedule (GDP, PCE), 8:30 AM.
 // Update once a year when the agencies publish next year's dates.
-// Add one-off events (earnings, GDP, PCE) from the dashboard with "+ Add event".
+// Add one-off events (like earnings) from the dashboard with "+ Add event".
 
 (function () {
   const ev = [];
@@ -31,6 +32,17 @@
   add(['2027-01-14', '2027-02-12', '2027-03-12', '2027-04-14', '2027-05-13', '2027-06-11',
        '2027-07-15', '2027-08-10', '2027-09-10', '2027-10-15', '2027-11-12', '2027-12-15'],
       '08:30', 'PPI (producer prices)', 'med');
+
+  // GDP and PCE (BEA "Personal Income and Outlays" holds PCE inflation), 8:30 AM.
+  // Source: bea.gov/news/schedule (Dec 2026 + 2027 schedule).
+  const gdpAdvance = ['2027-01-28', '2027-04-29', '2027-07-29', '2027-10-28'];
+  const gdpLater   = ['2026-12-23', '2027-02-25', '2027-03-31', '2027-05-27', '2027-06-25',
+                      '2027-08-25', '2027-09-30', '2027-11-24', '2027-12-22'];
+  add(gdpAdvance, '08:30', 'GDP (first estimate)', 'high');
+  add(gdpLater,   '08:30', 'GDP (update)', 'med');
+  add(['2026-12-23', '2027-01-28', '2027-02-25', '2027-03-31', '2027-04-29', '2027-05-27',
+       '2027-06-25', '2027-07-29', '2027-08-25', '2027-09-30', '2027-10-28', '2027-11-24',
+       '2027-12-22'], '08:30', 'PCE (Fed\'s inflation gauge)', 'high');
 
   window.OFFICIAL_CATALYSTS = ev;
 })();
