@@ -43,25 +43,7 @@ window.initializeApp = async function () {
   currentUser = authManager.getUserId();
   userRole = authManager.userRole;
 
-  // FIX: Set admin role in Firestore if user email matches ADMIN_EMAIL
-  if (auth.currentUser && auth.currentUser.email === ADMIN_EMAIL) {
-    console.log('🔧 Admin email detected, ensuring role is set in Firestore...');
-    try {
-      await db.collection('users').doc(auth.currentUser.uid).set(
-        { role: 'admin' },
-        { merge: true }
-      );
-      console.log('✅ Admin role set successfully');
-      // Reload the role
-      if (authManager.loadUserRole) {
-        await authManager.loadUserRole();
-        userRole = authManager.userRole;
-        console.log('✅ UserRole reloaded:', userRole);
-      }
-    } catch (err) {
-      console.error('❌ Error setting admin role:', err);
-    }
-  }
+  // Admin role is managed in the Firebase console; the client never writes it.
 
   await loadAllData();
   setupNavigation();
@@ -979,11 +961,21 @@ function updateReport() {
     });
 
   } else if (type === 'time_of_day') {
+    // Buckets by entry time (Eastern Time). Trades with no entry time are skipped.
+    const sessionPL = [0, 0, 0, 0, 0];
+    trades.forEach(t => {
+      if (!t.entryTime) return;
+      const [h, m] = t.entryTime.split(':').map(Number);
+      const mins = h * 60 + m;
+      const idx = mins < 570 ? 0 : mins < 660 ? 1 : mins < 840 ? 2 : mins < 960 ? 3 : 4;
+      sessionPL[idx] += (t.pl || 0);
+    });
+    for (let i = 0; i < 5; i++) sessionPL[i] = parseFloat(sessionPL[i].toFixed(2));
     reportChartInstance = new Chart(ctx, {
       type: 'bar',
       data: {
         labels: ['Pre-Market', 'Open (9:30-11)', 'Mid-Day (11-2)', 'Afternoon (2-4)', 'After Hours'],
-        datasets: [{ label: 'P/L by Session', data: [0, 0, 0, 0, 0], backgroundColor: '#10b981' }]
+        datasets: [{ label: 'P/L by Session', data: sessionPL, backgroundColor: sessionPL.map(v => v >= 0 ? '#10b981' : '#ef4444') }]
       },
       options: { responsive: true }
     });
@@ -2018,16 +2010,26 @@ function applyWidgetHeight(height) {
 
 // ─── CSV Import Helpers ────────────────────────────────────────────────────────
 
+/**
+ * _csvParseTime(timeStr)
+ * Tradovate exports "MM/DD/YYYY HH:MM:SS" in a fixed UTC-5 offset that does NOT
+ * follow daylight saving (the market open shows as 09:30 in winter, 08:30 in
+ * summer). Convert to real New York time so time-of-day stats line up with the
+ * actual session. Returns "YYYY-MM-DDTHH:MM:SS" in America/New_York, or null.
+ */
 function _csvParseTime(timeStr) {
   if (!timeStr) return null;
-  try {
-    const parts = timeStr.trim().split(' ');
-    if (parts.length !== 2) return null;
-    const dateParts = parts[0].split('/');
-    const timeParts = parts[1].split(':');
-    if (dateParts.length !== 3 || timeParts.length !== 3) return null;
-    return `${dateParts[2]}-${dateParts[0].padStart(2,'0')}-${dateParts[1].padStart(2,'0')}T${timeParts[0].padStart(2,'0')}:${timeParts[1].padStart(2,'0')}:${timeParts[2].padStart(2,'0')}`;
-  } catch { return null; }
+  const m = timeStr.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})\s+(\d{1,2}):(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const [, mo, d, y, h, mi, se] = m.map(Number);
+  const utcMs = Date.UTC(y, mo - 1, d, h + 5, mi, se); // UTC-5 -> UTC
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/New_York', hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit'
+  }).formatToParts(new Date(utcMs)).reduce((o, p) => (o[p.type] = p.value, o), {});
+  const hh = parts.hour === '24' ? '00' : parts.hour;
+  return `${parts.year}-${parts.month}-${parts.day}T${hh}:${parts.minute}:${parts.second}`;
 }
 
 function _csvFuturesMultiplier(symbol) {
@@ -2162,15 +2164,23 @@ async function importTradesFromCSV(csvText) {
       const pending = pendingBySymbol[symbol];
 
       // ── Shape A: self-contained round-trip (buyPrice + sellPrice both present)
+      // Tradovate's Performance export always fills both prices. Whichever side
+      // happened FIRST is the entry: sold before bought = a short.
       if (hasBuy && hasSell) {
-        const entryISO = _csvParseTime(boughtTimestamp);
-        const exitISO  = _csvParseTime(soldTimestamp);
+        const boughtISO = _csvParseTime(boughtTimestamp);
+        const soldISO   = _csvParseTime(soldTimestamp);
+        const isShort   = !!(boughtISO && soldISO && soldISO < boughtISO);
+        const side       = isShort ? 'short' : 'long';
+        const entryPrice = isShort ? sellPrice : buyPrice;
+        const exitPrice  = isShort ? buyPrice  : sellPrice;
+        const entryISO   = isShort ? soldISO   : boughtISO;
+        const exitISO    = isShort ? boughtISO : soldISO;
         const executions = [
-          { price: buyPrice,  qty, timestamp: entryISO, type: 'entry' },
-          { price: sellPrice, qty, timestamp: exitISO,  type: 'exit'  }
+          { price: entryPrice, qty, timestamp: entryISO, type: 'entry' },
+          { price: exitPrice,  qty, timestamp: exitISO,  type: 'exit'  }
         ];
         completedTrades.push(
-          _csvBuildTradeObject(symbol, 'long', buyPrice, sellPrice, qty, entryISO, exitISO, executions)
+          _csvBuildTradeObject(symbol, side, entryPrice, exitPrice, qty, entryISO, exitISO, executions)
         );
         continue;
       }
@@ -2264,6 +2274,7 @@ async function importTradesFromCSV(csvText) {
         // Duplicate check: all key fields must match
         const isDuplicate = window.trades.some(existing =>
           existing.symbol     === t.symbol     &&
+          existing.side       === t.side       &&
           existing.entryPrice === t.entryPrice &&
           existing.exitPrice  === t.exitPrice  &&
           existing.quantity   === t.quantity   &&
