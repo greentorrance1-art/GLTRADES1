@@ -63,8 +63,9 @@ class AuthManager {
       const userCredential = await auth.createUserWithEmailAndPassword(email, password);
       const user = userCredential.user;
 
-      const role =
-        email.toLowerCase() === ADMIN_EMAIL.toLowerCase() ? 'admin' : 'user';
+      // Every new account starts as a regular user. Firestore rules enforce this;
+      // the admin role is set by hand in the Firebase console.
+      const role = 'user';
 
       await db.collection('users').doc(user.uid).set({
         email: email,
