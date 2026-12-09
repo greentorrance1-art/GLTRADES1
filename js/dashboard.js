@@ -373,6 +373,24 @@
   }
   window.__parsePlanLine = parsePlanLine;
 
+  // Why each event matters, in plain words
+  function whyItMatters(e) {
+    const n = e.name.toLowerCase();
+    if (e.earnings) return e.label === 'After close'
+      ? 'Big tech results move the whole Nasdaq. Expect a gap at tomorrow\'s open.'
+      : e.label === 'Before open' ? 'Big tech results move the whole Nasdaq. Expect a fast open.'
+      : 'Big tech results move the whole Nasdaq.';
+    if (n.includes('fed rate')) return 'Sets interest rates. Higher rates hurt tech (QQQ, MNQ). Expect big swings both ways.';
+    if (n.includes('fed chair')) return 'Hints at future rates. Can flip the 2:00 move in seconds.';
+    if (n.includes('cpi')) return 'Inflation. Hotter than expected = stocks drop. Cooler = stocks rally.';
+    if (n.includes('jobs')) return 'Hiring. A big surprise either way changes rate bets and moves the open.';
+    if (n.includes('ppi')) return 'Business-level inflation. An early hint for CPI. Usually a smaller move.';
+    if (n.includes('pce')) return 'The Fed\'s favorite inflation number. Hot = rate fears = selling.';
+    if (n.includes('gdp (first')) return 'How fast the economy grew. A big surprise moves the whole market.';
+    if (n.includes('gdp')) return 'Revised growth number. Usually a smaller move unless it changes a lot.';
+    return '';
+  }
+
   // ── Market movers ──────────────────────────────────────────────────────────
   function renderMovers() {
     const now = etNow();
@@ -382,7 +400,7 @@
     const row = (e, showDay) => `
       <li class="gd-ev ${e.impact === 'high' ? 'high' : ''}">
         <span class="gd-ev-time">${showDay ? fmtDay(e.date).split(',')[0] + '<br>' : ''}${e.label || fmtTime(toMins(e.time))}</span>
-        <span class="gd-ev-name">${escHtml(e.name)}</span>
+        <span class="gd-ev-name">${escHtml(e.name)}${whyItMatters(e) ? `<span class="gd-ev-why">${escHtml(whyItMatters(e))}</span>` : ''}</span>
         <span class="gd-ev-tag">${e.impact === 'high' ? 'HIGH' : e.impact === 'med' ? 'MED' : 'LOW'}</span>
         ${e.custom ? `<button class="gd-x" data-del-ev="${e.idx}" aria-label="Remove event">×</button>` : ''}
       </li>`;
