@@ -1196,7 +1196,9 @@ body.dark-mode .data-table thead { background-color: #1B3A2A; color: #86EFAC; }
 .gd-ev { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 12px; background: var(--gd-inset); }
 .gd-ev.high { background: var(--gd-amber-bg); border: 1px solid var(--gd-amber-line); color: var(--gd-amber); }
 .gd-ev-time { font-weight: 700; width: 72px; font-size: 13px; line-height: 1.3; }
-.gd-ev-name { flex: 1; }
+.gd-ev-name { flex: 1; font-weight: 600; }
+.gd-ev-why { display: block; font-size: 12.5px; font-weight: 400; line-height: 1.4; margin-top: 2px; color: var(--text-secondary); }
+.gd-ev.high .gd-ev-why { color: var(--gd-amber); opacity: 0.85; }
 .gd-ev-tag { font-size: 11px; font-weight: 800; letter-spacing: 0.4px; }
 
 .gd-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
