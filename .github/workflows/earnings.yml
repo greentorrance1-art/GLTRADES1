@@ -1,0 +1,28 @@
+name: Update earnings
+
+on:
+  schedule:
+    - cron: '17 11 * * 1-5'   # weekdays, 6:17 AM ET in winter / 7:17 AM in summer
+  workflow_dispatch:          # lets you run it by hand from the Actions tab
+
+permissions:
+  contents: write
+
+jobs:
+  earnings:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Fetch earnings
+        env:
+          FINNHUB_KEY: ${{ secrets.FINNHUB_KEY }}
+        run: node fetch-earnings.mjs
+      - name: Save if changed
+        run: |
+          git config user.name "gltrades-bot"
+          git config user.email "gltrades-bot@users.noreply.github.com"
+          git add data/earnings.json
+          git diff --cached --quiet || (git commit -m "Update earnings" && git push)
