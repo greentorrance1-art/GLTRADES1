@@ -45,9 +45,10 @@
   // ── Settings with defaults ─────────────────────────────────────────────────
   function cfg() {
     const s = window.userSettings || {};
-    const bal = doc().currentBalance;
+    // One balance for the whole site: Account section "Current Balance"
+    const bal = doc().currentBalance != null ? doc().currentBalance : s.accountSize;
     return {
-      account: s.accountSize != null ? s.accountSize : (bal ? String(bal) : ''),
+      account: bal != null && bal !== '' ? String(bal) : '',
       riskPct: s.riskPct != null ? s.riskPct : '5',
       goal: num(s.dailyGoal) || 150,
       maxTrades: num(s.maxTrades) || 2
@@ -160,13 +161,55 @@
     }
 
     $('dash-today').innerHTML = `
-      <div class="gd-card gd-row">${ring}<div><div class="gd-label">TODAY</div><div class="gd-big ${pl < 0 ? 'neg' : ''}">${signed(pl)}</div><div class="gd-sub">Goal ${money(c.goal)}</div></div></div>
+      <div class="gd-card gd-row">${ring}<div><div class="gd-label">TODAY</div><div class="gd-big ${pl < 0 ? 'neg' : ''}">${signed(pl)}</div><div class="gd-sub">Goal ${money(c.goal).replace('.00', '')}</div>
+        ${maxRisk() > 0 ? `<div class="gd-sub">Good day at your size: ${money(2 * maxRisk()).replace('.00', '')}–${money(4 * maxRisk()).replace('.00', '')}</div>` : ''}</div></div>
       <div class="gd-card ${locked ? 'gd-locked' : ''}"><div class="gd-label">TRADES</div><div class="gd-row tight">${boxes}<span class="gd-big">${today.length} of ${c.maxTrades}</span></div>
         <div class="gd-sub">${locked ? 'Done for today. Walk away.' : `Done after ${c.maxTrades} trades or 1 win`}</div></div>
-      <div class="gd-card"><div class="gd-label">CAN STILL LOSE TODAY</div><div class="gd-big">${dailyMax > 0 ? money(left) : 'Set account'}</div>
-        <div class="gd-sub">${dailyMax > 0 ? `${c.maxTrades} losses at your max of ${money(maxRisk())}` : 'Enter your account size in the calculator'}</div></div>
+      <div class="gd-card ${dailyMax > 0 && left <= 0 ? 'gd-locked' : ''}"><div class="gd-label">DAILY LOSS LIMIT</div><div class="gd-big">${dailyMax > 0 ? money(left) + ' left' : 'Add balance'}</div>
+        <div class="gd-sub">${dailyMax > 0 ? `Stop for the day if you lose ${money(dailyMax).replace('.00', '')} (${c.maxTrades} trades × ${money(maxRisk()).replace('.00', '')})` : 'Enter your account balance first'}</div></div>
       <div class="gd-card ${next ? 'gd-warn' : ''}">${evCard}</div>`;
   }
+
+  // ── My account: the one number everything else uses ────────────────────────
+  function buildAccountCard() {
+    const el = $('dash-account');
+    if (!el || el.dataset.built) return;
+    el.dataset.built = '1';
+    el.innerHTML = `
+      <div class="gd-label">MY ACCOUNT</div>
+      <div class="gd-row">
+        <label>BALANCE $<input id="acct-balance" inputmode="decimal" placeholder="1000"></label>
+        <label>RISK %<input id="acct-risk" inputmode="decimal" placeholder="2"></label>
+      </div>
+      <div class="gd-sub" id="acct-line"></div>`;
+    const onChange = () => {
+      const bal = $('acct-balance').value, risk = $('acct-risk').value;
+      doc().currentBalance = num(bal);
+      window.userSettings = { ...(window.userSettings || {}), riskPct: risk };
+      updateAccountLine(); renderToday(); computeCalc();
+      debounce(() => {
+        saveUserDoc({ currentBalance: num(bal), settings: { riskPct: risk } });
+        if (typeof loadAccountData === 'function') setTimeout(loadAccountData, 400);
+      });
+    };
+    $('acct-balance').addEventListener('input', onChange);
+    $('acct-risk').addEventListener('input', onChange);
+    refreshAccountCard();
+  }
+  function updateAccountLine() {
+    const c = cfg(), mr = maxRisk();
+    $('acct-line').textContent = mr > 0
+      ? `Max loss per trade: ${money(mr)} · per day: ${money(mr * c.maxTrades)}`
+      : 'Enter your trading account balance.';
+  }
+  window.refreshAccountCard = function () {
+    if (!$('acct-balance')) return;
+    const c = cfg();
+    if (document.activeElement !== $('acct-balance')) $('acct-balance').value = c.account;
+    if (document.activeElement !== $('acct-risk')) $('acct-risk').value = c.riskPct;
+    updateAccountLine();
+    if ($('dash-today')) { renderToday(); if ($('calc-entry')) computeCalc(); }
+  };
 
   // ── Trend check ────────────────────────────────────────────────────────────
   const TFS = [['daily', 'Daily · 100 EMA'], ['15m', '15m · 8 & 21'], ['5m', '5m · 8 & 21'], ['1m', '1m · 8 & 21']];
@@ -217,16 +260,10 @@
         <div class="gd-result loss"><div class="gd-label">IF STOP HITS</div><div class="gd-big" id="calc-loss">$0.00</div><div class="gd-sub" id="calc-loss-sub"></div></div>
       </div>
       <div class="gd-verdict" id="calc-verdict"></div>
-      <div class="gd-row wrap gd-acct">
-        <label>ACCOUNT $<input id="calc-account" inputmode="decimal" value="${escHtml(String(c.account))}" placeholder="700"></label>
-        <label>RISK PER TRADE %<input id="calc-risk" inputmode="decimal" value="${escHtml(String(c.riskPct))}"></label>
-        <div class="gd-sub">Max loss per trade: <strong id="calc-maxrisk">$0.00</strong></div>
-      </div>`;
+      <div class="gd-maxloss" id="calc-maxline"></div>`;
     el.querySelectorAll('#calc-inst > button').forEach(b => b.addEventListener('click', () => { calc.inst = b.dataset.v; computeCalc(); }));
     el.querySelectorAll('#calc-mode > button').forEach(b => b.addEventListener('click', () => { calc.mode = b.dataset.v; computeCalc(); }));
     el.querySelectorAll('input').forEach(i => i.addEventListener('input', computeCalc));
-    $('calc-account').addEventListener('input', () => { window.userSettings = { ...(window.userSettings || {}), accountSize: $('calc-account').value }; renderToday(); debounce(() => saveSetting('accountSize', $('calc-account').value)); });
-    $('calc-risk').addEventListener('input', () => { window.userSettings = { ...(window.userSettings || {}), riskPct: $('calc-risk').value }; renderToday(); debounce(() => saveSetting('riskPct', $('calc-risk').value)); });
   }
 
   function computeCalc() {
@@ -244,8 +281,10 @@
     const move = Math.abs(target - entry), risk = Math.abs(entry - stop);
     let gain = move * per * size - fee, loss = risk * per * size + fee;
     if (isOpt && premium > 0) loss = Math.min(loss, premium * 100 * size);
-    const mr = num($('calc-account').value) * num($('calc-risk').value) / 100;
-    $('calc-maxrisk').textContent = money(mr);
+    const mr = maxRisk(), cc = cfg();
+    $('calc-maxline').innerHTML = mr > 0
+      ? `Max loss per trade: <b>${money(mr)}</b> (${escHtml(String(cc.riskPct))}% of ${money(num(cc.account)).replace('.00', '')})`
+      : 'Add your balance in <b>My account</b> at the top to check risk.';
 
     const ready = entry && target && stop && size && per;
     $('calc-gain').textContent = ready ? '+' + money(gain) : '$0.00';
@@ -458,7 +497,7 @@
   // ── Entry point (called by updateDashboard in app.js) ──────────────────────
   window.renderDashboard = function () {
     if (!$('dash-today')) return;
-    buildCalc(); setupPlanForm(); setupPlanText(); setupMoversForm(); loadEarnings();
+    buildAccountCard(); buildCalc(); setupPlanForm(); setupPlanText(); setupMoversForm(); loadEarnings();
     renderToday(); renderTrend(); computeCalc(); renderPlan(); renderMovers(); renderEdge();
     const hm = $('heatmap-details');
     if (hm && !hm.dataset.ready) {
