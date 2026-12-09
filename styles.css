@@ -1225,3 +1225,11 @@ details.gd-section .tv-widget { height: 520px; min-height: 520px; margin-top: 14
 .gd-row.tight-top { margin-top: 0; }
 .warn-text { color: var(--gd-amber) !important; }
 .good-text { color: var(--gd-green) !important; }
+
+.gd-contents { display: contents; }
+.gd-account label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; letter-spacing: 0.4px; color: var(--text-secondary); flex: 1 1 90px; }
+.gd-account input { height: 40px; width: 100%; border-radius: 10px; border: 1px solid var(--border-color); background: var(--gd-inset); color: var(--text-primary); padding: 0 10px; font-size: 18px; font-weight: 700; font-family: inherit; }
+.gd-account input:focus { outline: 2px solid var(--gd-green); outline-offset: 1px; }
+.gd-account .gd-row { gap: 10px; margin: 8px 0 6px; align-items: flex-end; }
+.gd-maxloss { margin-top: 14px; padding: 12px 14px; border-radius: 12px; background: var(--gd-inset); color: var(--text-secondary); }
+.gd-maxloss b { color: var(--text-primary); }
