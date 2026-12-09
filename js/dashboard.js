@@ -68,14 +68,34 @@
   };
 
   // ── Market movers ──────────────────────────────────────────────────────────
+  // Earnings come from data/earnings.json, refreshed every weekday by a GitHub job
+  let earnings = [];
+  let earningsLoaded = false;
+  function loadEarnings() {
+    if (earningsLoaded) return;
+    earningsLoaded = true;
+    fetch('data/earnings.json?v=' + Date.now())
+      .then(r => r.ok ? r.json() : { events: [] })
+      .then(d => {
+        earnings = (d.events || []).map(e => ({
+          date: e.date,
+          time: e.when === 'bmo' ? '08:00' : e.when === 'amc' ? '16:05' : '12:00',
+          label: e.when === 'bmo' ? 'Before open' : e.when === 'amc' ? 'After close' : 'Time TBD',
+          name: `${e.symbol} earnings`, impact: e.impact === 'high' ? 'high' : 'med', earnings: true
+        }));
+        renderMovers(); renderToday();
+      })
+      .catch(() => {});
+  }
+
   function allEvents() {
     const custom = (doc().customEvents || []).map((e, i) => ({ ...e, custom: true, idx: i }));
-    return (window.OFFICIAL_CATALYSTS || []).concat(custom)
+    return (window.OFFICIAL_CATALYSTS || []).concat(earnings, custom)
       .sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
   }
   function noTradeWindows(events) {
     // In-session big events: stop 5 min before, wait 45 min after. Overlaps merge.
-    const win = events.filter(e => e.impact === 'high' && toMins(e.time) >= 570 && toMins(e.time) < 960)
+    const win = events.filter(e => e.impact === 'high' && !e.earnings && toMins(e.time) >= 570 && toMins(e.time) < 960)
       .map(e => [toMins(e.time) - 5, toMins(e.time) + 45]).sort((a, b) => a[0] - b[0]);
     const merged = [];
     win.forEach(w => { const last = merged[merged.length - 1]; if (last && w[0] <= last[1]) last[1] = Math.max(last[1], w[1]); else merged.push(w.slice()); });
@@ -99,9 +119,9 @@
 
     // Headline in plain words
     let head;
-    const bigToday = evToday.find(e => e.impact === 'high' && toMins(e.time) >= 570);
-    const bigPre = evToday.find(e => e.impact === 'high' && toMins(e.time) < 570);
-    const tomorrowBig = allEvents().find(e => e.impact === 'high' && e.date === addDays(now.date, 1));
+    const bigToday = evToday.find(e => e.impact === 'high' && !e.earnings && toMins(e.time) >= 570 && toMins(e.time) < 960);
+    const bigPre = evToday.find(e => e.impact === 'high' && !e.earnings && toMins(e.time) < 570);
+    const tomorrowBig = allEvents().find(e => e.impact === 'high' && !e.earnings && e.date === addDays(now.date, 1));
     if (locked) head = "You're done for today. Protect what you made.";
     else if (bigToday && windows.length) head = `${bigToday.name} at ${fmtTime(toMins(bigToday.time))}. Be out of all trades by ${fmtTime(windows[0][0])}.`;
     else if (bigPre) head = `${bigPre.name} at ${fmtTime(toMins(bigPre.time))}. Let the first 5-minute candle close before you trade.`;
@@ -127,7 +147,8 @@
 
     let evCard;
     if (next) {
-      const when = next.date === now.date ? fmtTime(toMins(next.time)) : `${fmtDay(next.date)} · ${fmtTime(toMins(next.time))}`;
+      const t = next.label || fmtTime(toMins(next.time));
+      const when = next.date === now.date ? t : `${fmtDay(next.date)} · ${t}`;
       const sub = next.date === now.date && windows.length ? `No trades ${windows.map(w => `${fmtTime(w[0])}–${fmtTime(w[1])}`).join(', ')}` : 'Times in ET';
       evCard = `<div class="gd-label warn">NEXT BIG EVENT</div><div class="gd-big warn">${escHtml(next.name)}</div><div class="gd-sub warn">${when} · ${sub}</div>`;
     } else {
@@ -360,7 +381,7 @@
     const later = evs.filter(e => e.date > now.date && e.date <= addDays(now.date, 7) && e.impact === 'high').slice(0, 4);
     const row = (e, showDay) => `
       <li class="gd-ev ${e.impact === 'high' ? 'high' : ''}">
-        <span class="gd-ev-time">${showDay ? fmtDay(e.date).split(',')[0] + '<br>' : ''}${fmtTime(toMins(e.time))}</span>
+        <span class="gd-ev-time">${showDay ? fmtDay(e.date).split(',')[0] + '<br>' : ''}${e.label || fmtTime(toMins(e.time))}</span>
         <span class="gd-ev-name">${escHtml(e.name)}</span>
         <span class="gd-ev-tag">${e.impact === 'high' ? 'HIGH' : e.impact === 'med' ? 'MED' : 'LOW'}</span>
         ${e.custom ? `<button class="gd-x" data-del-ev="${e.idx}" aria-label="Remove event">×</button>` : ''}
@@ -414,7 +435,7 @@
   // ── Entry point (called by updateDashboard in app.js) ──────────────────────
   window.renderDashboard = function () {
     if (!$('dash-today')) return;
-    buildCalc(); setupPlanForm(); setupPlanText(); setupMoversForm();
+    buildCalc(); setupPlanForm(); setupPlanText(); setupMoversForm(); loadEarnings();
     renderToday(); renderTrend(); computeCalc(); renderPlan(); renderMovers(); renderEdge();
     const hm = $('heatmap-details');
     if (hm && !hm.dataset.ready) {
