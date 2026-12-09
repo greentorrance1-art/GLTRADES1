@@ -67,6 +67,14 @@
                 <!-- Game plan -->
                 <section class="gd-card gd-section gd-wide" aria-label="Game plan">
                     <div class="gd-section-head"><h3>Game plan</h3><span class="gd-sub" id="plan-note"></span></div>
+                    <div class="gd-plan-text">
+                        <label for="plan-text" class="gd-mini">TELL IT YOUR PLAN · one level per line</label>
+                        <textarea id="plan-text" rows="2" placeholder="652.15 resistance. If it breaks above and the retest holds, long. Stop 650.90, target 654.50"></textarea>
+                        <div class="gd-row wrap tight-top">
+                            <button class="btn btn-primary" id="plan-text-btn">Add to plan</button>
+                            <span class="gd-sub" id="plan-text-msg" aria-live="polite">Say the level, long or short, stop and target.</span>
+                        </div>
+                    </div>
                     <div class="gd-table-wrap">
                         <table class="gd-table">
                             <thead><tr><th>Level</th><th>If price…</th><th>Do</th><th>Stop</th><th>Target</th><th></th></tr></thead>
@@ -83,7 +91,7 @@
                         <button type="submit" class="btn btn-primary">Save level</button>
                     </form>
                     <div class="gd-row wrap">
-                        <button class="gd-dashed" id="plan-add-btn">+ Add level</button>
+                        <button class="gd-dashed" id="plan-add-btn">+ Add level by hand</button>
                         <button class="gd-link" id="plan-clear-btn">Start a new day</button>
                     </div>
                 </section>
