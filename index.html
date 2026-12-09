@@ -4,19 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GLTRADES - Trading Analytics Platform</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="styles.css">
-    <style>
-        .tz-clock-badge {
-            font-size: 0.8rem;
-            color: var(--text-secondary, #6b7280);
-            background: var(--bg-secondary, #f3f4f6);
-            border-radius: 0.375rem;
-            padding: 0.35rem 0.6rem;
-            margin: 0.25rem 0 0.5rem 0;
-            display: inline-block;
-        }
-        .tz-clock-badge strong { color: var(--text-primary, #1f2937); }
-    </style>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
@@ -43,140 +33,131 @@
     <main class="main-content">
         <!-- Dashboard Page -->
         <div id="dashboard-page" class="page active">
-            <div class="page-header">
-                <h2>Dashboard</h2>
+            <div class="page-header gd-header">
+                <div>
+                    <div class="gd-date" id="dash-date"></div>
+                    <h2 class="gd-headline" id="dash-headline">Loading your day…</h2>
+                </div>
                 <div class="header-actions">
                     <button class="btn" id="dark-mode-toggle">🌙 Dark Mode</button>
-                    <button class="btn btn-primary" id="add-trade-btn">+ Add Trade</button>
+                    <button class="btn btn-primary" id="add-trade-btn">+ Log trade</button>
                 </div>
             </div>
 
-            <!-- ACCOUNT OVERVIEW -->
-            <div id="account-overview" class="card" style="margin-bottom:1.5rem;">
-              <h3>Account Overview</h3>
-              <div class="account-metrics" style="display:flex;gap:2rem;flex-wrap:wrap;margin-bottom:1rem;">
-                <div>Total Deposited: <strong>$<span id="total-deposits">0.00</span></strong></div>
-                <div>Total Withdrawn: <strong>$<span id="total-withdrawals">0.00</span></strong></div>
-                <div>Current Balance: <strong>$<span id="current-balance">0.00</span></strong></div>
-                <div>Real P&amp;L: <strong>$<span id="real-pnl">0.00</span></strong></div>
-              </div>
-              <div class="account-actions" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
-                <button id="add-deposit-btn" class="btn btn-secondary">Add Deposit</button>
-                <button id="add-withdraw-btn" class="btn btn-secondary">Add Withdrawal</button>
-                <button id="set-balance-btn" class="btn btn-secondary">Update Balance</button>
-                <button id="view-history-btn" class="btn btn-secondary">View History</button>
-              </div>
-            </div>
+            <!-- Today bar -->
+            <section class="gd-today" id="dash-today" aria-label="Today"></section>
 
-            <!-- Metrics Grid -->
-            <div class="metrics-grid">
-                <div class="metric-card">
-                    <div class="metric-label">Net P/L</div>
-                    <div class="metric-value" id="metric-net-pl">$0.00</div>
-                    <div class="metric-change" id="metric-net-pl-change"></div>
+            <!-- Trend check -->
+            <section class="gd-card gd-section" aria-label="Trend check">
+                <div class="gd-section-head"><h3>Trend check</h3><span class="gd-sub">Tap to set</span></div>
+                <div class="gd-rules">
+                    <span><b>Daily:</b> above 100 EMA = Up · below = Down</span>
+                    <span><b>15m / 5m / 1m:</b> riding above 8 &amp; 21 = Up · under = Down</span>
                 </div>
-                <div class="metric-card">
-                    <div class="metric-label">Win Rate</div>
-                    <div class="metric-value" id="metric-win-rate">0%</div>
-                    <div class="metric-change" id="metric-win-rate-change"></div>
-                </div>
-                <div class="metric-card">
-                    <div class="metric-label">Expectancy</div>
-                    <div class="metric-value" id="metric-expectancy">$0.00</div>
-                    <div class="metric-change" id="metric-expectancy-change"></div>
-                </div>
-                <div class="metric-card">
-                    <div class="metric-label">Profit Factor</div>
-                    <div class="metric-value" id="metric-profit-factor">0.00</div>
-                    <div class="metric-change" id="metric-profit-factor-change"></div>
-                </div>
-                <div class="metric-card">
-                    <div class="metric-label">Max Drawdown</div>
-                    <div class="metric-value" id="metric-max-drawdown">$0.00</div>
-                    <div class="metric-change" id="metric-max-drawdown-change"></div>
-                </div>
-                <div class="metric-card">
-                    <div class="metric-label">Avg Win/Loss</div>
-                    <div class="metric-value" id="metric-avg-win-loss">0.00</div>
-                    <div class="metric-change" id="metric-avg-win-loss-change"></div>
-                </div>
-            </div>
+                <div class="gd-trends" id="dash-trend"></div>
+            </section>
 
-            <!-- Market Overview (TradingView Widgets) -->
-            <div class="section">
-                <h3>Market Overview</h3>
-                <div class="tv-ticker-tape-container">
-                    <div id="tv-ticker-tape"></div>
-                </div>
-                <div class="tv-widgets">
-                    <div class="tv-widget" id="tv-advanced-chart"></div>
-                    <div class="tv-widget" id="tv-heatmap"></div>
-                </div>
-            </div>
+            <div class="gd-split">
+                <!-- Trade calculator -->
+                <section class="gd-card gd-section gd-narrow" aria-label="Trade calculator">
+                    <div class="gd-section-head"><h3>Trade calculator</h3></div>
+                    <div id="dash-calc"></div>
+                </section>
 
-            <!-- Charts Row -->
-            <div class="charts-row">
-                <div class="chart-container">
-                    <h3>Equity Curve</h3>
-                    <canvas id="equity-chart"></canvas>
-                </div>
-                <div class="chart-container">
-                    <h3>Win/Loss Distribution</h3>
-                    <canvas id="winloss-chart"></canvas>
-                </div>
-            </div>
-
-            <!-- Market Intelligence -->
-            <div class="section">
-                <h3>Market Intelligence</h3>
-                <div class="market-intelligence-grid">
-                    <div class="intelligence-card">
-                        <div class="intelligence-header">
-                            <h4>📅 Economic Calendar</h4>
-                            <button class="btn btn-secondary expand-btn" onclick="expandWidget('economic')">Expand</button>
-                        </div>
-                        <div class="tz-clock-badge" id="tz-badge-economic"></div>
-                        <div id="tv-economic-calendar" class="intelligence-widget"></div>
+                <!-- Game plan -->
+                <section class="gd-card gd-section gd-wide" aria-label="Game plan">
+                    <div class="gd-section-head"><h3>Game plan</h3><span class="gd-sub" id="plan-note"></span></div>
+                    <div class="gd-table-wrap">
+                        <table class="gd-table">
+                            <thead><tr><th>Level</th><th>If price…</th><th>Do</th><th>Stop</th><th>Target</th><th></th></tr></thead>
+                            <tbody id="plan-body"></tbody>
+                        </table>
                     </div>
-                    <div class="intelligence-card">
-                        <div class="intelligence-header">
-                            <h4>📊 Earnings Calendar</h4>
-                            <button class="btn btn-secondary expand-btn" onclick="expandWidget('earnings')">Expand</button>
-                        </div>
-                        <div id="tv-earnings-calendar" class="intelligence-widget"></div>
+                    <form id="plan-form" class="gd-form" hidden>
+                        <label>Level<input id="pl-level" inputmode="decimal" placeholder="652.15" required></label>
+                        <label>Type<select id="pl-kind"><option>RESISTANCE</option><option>SUPPORT</option><option>SUPPLY ZONE</option><option>DEMAND ZONE</option><option>PREV DAY HIGH</option><option>PREV DAY LOW</option></select></label>
+                        <label class="gd-span2">If price…<input id="pl-cond" maxlength="60" placeholder="Breaks above, retest holds"></label>
+                        <label>Do<select id="pl-act"><option value="long">Long / Calls</option><option value="short">Short / Puts</option></select></label>
+                        <label>Stop<input id="pl-stop" inputmode="decimal" placeholder="650.90"></label>
+                        <label>Target<input id="pl-target" inputmode="decimal" placeholder="654.50"></label>
+                        <button type="submit" class="btn btn-primary">Save level</button>
+                    </form>
+                    <div class="gd-row wrap">
+                        <button class="gd-dashed" id="plan-add-btn">+ Add level</button>
+                        <button class="gd-link" id="plan-clear-btn">Start a new day</button>
                     </div>
-                    <div class="intelligence-card">
-                        <div class="intelligence-header">
-                            <h4>📰 Market News</h4>
-                            <button class="btn btn-secondary expand-btn" onclick="expandWidget('news')">Expand</button>
-                        </div>
-                        <div class="tz-clock-badge" id="tz-badge-news"></div>
-                        <div id="tv-market-news" class="intelligence-widget"></div>
-                    </div>
+                </section>
+            </div>
+
+            <div class="gd-split">
+                <!-- Market movers -->
+                <section class="gd-card gd-section gd-narrow" aria-label="Market movers">
+                    <div class="gd-section-head"><h3>Market movers</h3></div>
+                    <p class="gd-sub gd-tight">Events that move the whole market: SPY, QQQ, MNQ. Times in ET.</p>
+                    <div class="gd-mini gd-gap">TODAY</div>
+                    <ul class="gd-events" id="movers-today"></ul>
+                    <div class="gd-mini gd-gap">NEXT 7 DAYS</div>
+                    <ul class="gd-events" id="movers-next"></ul>
+                    <form id="ev-form" class="gd-form" hidden>
+                        <label>Date<input type="date" id="ev-date" required></label>
+                        <label>Time (ET)<input type="time" id="ev-time" required></label>
+                        <label class="gd-span2">Event<input id="ev-name" maxlength="50" placeholder="NVDA earnings" required></label>
+                        <label>Impact<select id="ev-impact"><option value="high">High</option><option value="med">Medium</option><option value="low">Low</option></select></label>
+                        <button type="submit" class="btn btn-primary">Save event</button>
+                    </form>
+                    <button class="gd-dashed" id="ev-add-btn">+ Add event</button>
+                </section>
+
+                <!-- Your edge -->
+                <section class="gd-card gd-section gd-wide" aria-label="Your edge">
+                    <div class="gd-section-head"><h3>Your edge</h3><span class="gd-sub" id="edge-count"></span></div>
+                    <div class="gd-tiles" id="dash-edge"></div>
+                </section>
+            </div>
+
+            <div class="gd-split">
+                <div class="gd-card gd-section gd-wide">
+                    <div class="gd-section-head"><h3>Equity curve</h3></div>
+                    <div class="gd-chart"><canvas id="equity-chart"></canvas></div>
+                </div>
+                <div class="gd-card gd-section gd-narrow">
+                    <div class="gd-section-head"><h3>Win / loss</h3></div>
+                    <div class="gd-chart"><canvas id="winloss-chart"></canvas></div>
                 </div>
             </div>
+
+            <details class="gd-card gd-section" id="heatmap-details">
+                <summary><h3>Sector heatmap</h3></summary>
+                <div class="tv-widget" id="tv-heatmap"></div>
+            </details>
 
             <!-- Recent Trades -->
-            <div class="section">
-                <h3>Recent Trades</h3>
-                <div class="table-container">
-                    <table class="data-table" id="recent-trades-table">
-                        <thead>
-                            <tr>
-                                <th>Date</th>
-                                <th>Symbol</th>
-                                <th>Side</th>
-                                <th>Quantity</th>
-                                <th>Entry</th>
-                                <th>Exit</th>
-                                <th>P/L</th>
-                                <th>Strategy</th>
-                            </tr>
-                        </thead>
+            <section class="gd-card gd-section">
+                <div class="gd-section-head"><h3>Recent trades</h3></div>
+                <div class="gd-table-wrap">
+                    <table class="gd-table" id="recent-trades-table">
+                        <thead><tr><th>Date · Time (ET)</th><th>Symbol</th><th>Side</th><th>Qty</th><th>Entry</th><th>Exit</th><th>P/L</th><th>Trade #</th><th>Setup</th></tr></thead>
                         <tbody></tbody>
                     </table>
                 </div>
-            </div>
+            </section>
+
+            <!-- Account -->
+            <details id="account-overview" class="gd-card gd-section">
+                <summary><h3>Account</h3></summary>
+                <div class="account-metrics" style="display:flex;gap:2rem;flex-wrap:wrap;margin:1rem 0;">
+                    <div>Total Deposited: <strong>$<span id="total-deposits">0.00</span></strong></div>
+                    <div>Total Withdrawn: <strong>$<span id="total-withdrawals">0.00</span></strong></div>
+                    <div>Current Balance: <strong>$<span id="current-balance">0.00</span></strong></div>
+                    <div>Real P&amp;L: <strong>$<span id="real-pnl">0.00</span></strong></div>
+                </div>
+                <div class="account-actions" style="display:flex;gap:0.75rem;flex-wrap:wrap;align-items:center;">
+                    <button id="add-deposit-btn" class="btn btn-secondary">Add Deposit</button>
+                    <button id="add-withdraw-btn" class="btn btn-secondary">Add Withdrawal</button>
+                    <button id="set-balance-btn" class="btn btn-secondary">Update Balance</button>
+                    <button id="view-history-btn" class="btn btn-secondary">View History</button>
+                </div>
+            </details>
         </div>
 
         <!-- Trades Page -->
@@ -532,17 +513,6 @@
         </div>
     </div>
 
-    <!-- Widget Expand Modal -->
-    <div id="widget-expand-modal" class="modal">
-        <div class="modal-content modal-large">
-            <div class="modal-header">
-                <h3 id="expand-modal-title">Widget</h3>
-                <button class="modal-close" id="close-expand-modal">&times;</button>
-            </div>
-            <div id="expand-modal-body"></div>
-        </div>
-    </div>
-
     <!-- ACCOUNT MODAL -->
     <div id="account-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9999;align-items:center;justify-content:center;">
       <div style="background:var(--bg-card,#1e2330);border-radius:0.75rem;padding:2rem;width:100%;max-width:400px;display:flex;flex-direction:column;gap:1rem;">
@@ -580,5 +550,7 @@
 
     <!-- Main App (loaded after auth check) -->
     <script src="js/app.js"></script>
+    <script src="js/catalysts.js"></script>
+    <script src="js/dashboard.js"></script>
 </body>
 </html>
