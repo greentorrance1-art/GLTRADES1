@@ -297,6 +297,61 @@
     });
   }
 
+
+  // ── "Tell it your plan": turn a plain sentence into a game plan level ──────
+  // Example: "652.15 resistance. If it breaks above and the retest holds, long. Stop 650.90, target 654.50"
+  // One level per line (or separate levels with ";").
+  const NUM = '(\\d{1,6}(?:,\\d{3})*(?:\\.\\d+)?)';
+  function parsePlanLine(line) {
+    const text = line.trim();
+    if (!text) return null;
+    const lower = text.toLowerCase();
+    const grab = re => { const m = lower.match(re); return m ? m[1].replace(/,/g, '') : ''; };
+    const stop = grab(new RegExp('(?:stop(?:\\s*loss)?|sl)\\s*(?:at|is|:|=|@)?\\s*' + NUM));
+    const target = grab(new RegExp('(?:target|tgt|tp|take\\s*profit|exit)\\s*(?:at|is|:|=|@)?\\s*' + NUM));
+    // Level = the first number that isn't the stop or target
+    const used = [stop, target];
+    // Skip timeframes and percents like 15m, 5 min, 2%
+    const nums = [...lower.matchAll(/\d{1,6}(?:,\d{3})*(?:\.\d+)?(?!\d|\s*(?:m\b|min|minute|sec|%|x\b))/g)].map(m => m[0].replace(/,/g, ''));
+    const level = nums.find(n => !used.includes(n) && parseFloat(n) >= 10) || '';
+    if (!level) return { error: `Couldn't find a price level in: "${text}"` };
+    const short = /\b(short|shorts|puts?|sell|selling|bearish)\b/.test(lower);
+    const kinds = [['prev day high', 'PREV DAY HIGH'], ['pdh', 'PREV DAY HIGH'], ['prev day low', 'PREV DAY LOW'], ['pdl', 'PREV DAY LOW'],
+      ['supply', 'SUPPLY ZONE'], ['demand', 'DEMAND ZONE'], ['resistance', 'RESISTANCE'], ['support', 'SUPPORT']];
+    const kind = (kinds.find(([k]) => lower.includes(k)) || [null, short ? 'RESISTANCE' : 'SUPPORT'])[1];
+    // Condition = the words after "if", up to the action / stop / target
+    let cond = '';
+    const m = text.match(/\bif\b\s+(.+?)(?=[,.;]?\s*(?:then\b|\b(?:i'?ll|go|take)\b|\blong\b|\bshort\b|\bcalls?\b|\bputs?\b|\bbuy\b|\bsell\b|\bstop\b|\btarget\b|$))/i);
+    if (m) cond = m[1].replace(/^(?:it|price|we)\s+/i, '').replace(/[,.;\s]+$/, '');
+    cond = cond.charAt(0).toUpperCase() + cond.slice(1);
+    return { level, kind, cond: cond.slice(0, 60), act: short ? 'short' : 'long', stop, target };
+  }
+
+  function setupPlanText() {
+    const box = $('plan-text'), btn = $('plan-text-btn'), msg = $('plan-text-msg');
+    if (!box || box.dataset.ready) return;
+    box.dataset.ready = '1';
+    btn.addEventListener('click', () => {
+      const lines = box.value.split(/\n|;/).map(x => x.trim()).filter(Boolean);
+      if (!lines.length) { msg.textContent = 'Type your plan first.'; msg.className = 'gd-sub warn-text'; return; }
+      const p = plan(); const added = []; const problems = [];
+      lines.forEach(l => {
+        const r = parsePlanLine(l);
+        if (!r) return;
+        if (r.error) { problems.push(r.error); return; }
+        p.levels = p.levels.filter(x => x.level !== r.level); // same level again = update it
+        p.levels.push(r);
+        added.push(r);
+        if (!r.stop || !r.target) problems.push(`${r.level} has no ${!r.stop ? 'stop' : 'target'}. Type that line again with "${!r.stop ? 'stop' : 'target'}" and a price.`);
+      });
+      p.levels.sort((a, b) => num(b.level) - num(a.level));
+      if (added.length) { savePlan(p); renderPlan(); box.value = ''; }
+      msg.className = problems.length ? 'gd-sub warn-text' : 'gd-sub good-text';
+      msg.textContent = (added.length ? `Added ${added.map(a => `${a.level} (${a.act === 'short' ? 'short' : 'long'})`).join(', ')}. ` : '') + problems.join(' ');
+    });
+  }
+  window.__parsePlanLine = parsePlanLine;
+
   // ── Market movers ──────────────────────────────────────────────────────────
   function renderMovers() {
     const now = etNow();
@@ -359,7 +414,7 @@
   // ── Entry point (called by updateDashboard in app.js) ──────────────────────
   window.renderDashboard = function () {
     if (!$('dash-today')) return;
-    buildCalc(); setupPlanForm(); setupMoversForm();
+    buildCalc(); setupPlanForm(); setupPlanText(); setupMoversForm();
     renderToday(); renderTrend(); computeCalc(); renderPlan(); renderMovers(); renderEdge();
     const hm = $('heatmap-details');
     if (hm && !hm.dataset.ready) {
