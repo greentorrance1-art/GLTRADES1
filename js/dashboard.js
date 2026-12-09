@@ -122,8 +122,12 @@
     const bigToday = evToday.find(e => e.impact === 'high' && !e.earnings && toMins(e.time) >= 570 && toMins(e.time) < 960);
     const bigPre = evToday.find(e => e.impact === 'high' && !e.earnings && toMins(e.time) < 570);
     const tomorrowBig = allEvents().find(e => e.impact === 'high' && !e.earnings && e.date === addDays(now.date, 1));
+    const liveWin = windows.find(w => now.mins >= w[0] && now.mins < w[1]);
+    const nextWin = windows.find(w => now.mins < w[0]);
     if (locked) head = "You're done for today. Protect what you made.";
-    else if (bigToday && windows.length) head = `${bigToday.name} at ${fmtTime(toMins(bigToday.time))}. Be out of all trades by ${fmtTime(windows[0][0])}.`;
+    else if (liveWin) head = `${bigToday ? bigToday.name : 'Big news'} is live. No trades until ${fmtTime(liveWin[1])}.`;
+    else if (bigToday && nextWin) head = `${bigToday.name} at ${fmtTime(toMins(bigToday.time))}. Be out of all trades by ${fmtTime(nextWin[0])}.`;
+    else if (bigToday && windows.length && now.mins < 960) head = `${bigToday.name} is done. Trade only clean setups until the close.`;
     else if (bigPre) head = `${bigPre.name} at ${fmtTime(toMins(bigPre.time))}. Let the first 5-minute candle close before you trade.`;
     else if (tomorrowBig) head = `Quiet day. Tomorrow: ${tomorrowBig.name} at ${fmtTime(toMins(tomorrowBig.time))}.`;
     else head = 'No big events today. Follow your plan.';
@@ -221,8 +225,8 @@
     el.querySelectorAll('#calc-inst > button').forEach(b => b.addEventListener('click', () => { calc.inst = b.dataset.v; computeCalc(); }));
     el.querySelectorAll('#calc-mode > button').forEach(b => b.addEventListener('click', () => { calc.mode = b.dataset.v; computeCalc(); }));
     el.querySelectorAll('input').forEach(i => i.addEventListener('input', computeCalc));
-    $('calc-account').addEventListener('input', () => debounce(() => { saveSetting('accountSize', $('calc-account').value); renderToday(); }));
-    $('calc-risk').addEventListener('input', () => debounce(() => { saveSetting('riskPct', $('calc-risk').value); renderToday(); }));
+    $('calc-account').addEventListener('input', () => { window.userSettings = { ...(window.userSettings || {}), accountSize: $('calc-account').value }; renderToday(); debounce(() => saveSetting('accountSize', $('calc-account').value)); });
+    $('calc-risk').addEventListener('input', () => { window.userSettings = { ...(window.userSettings || {}), riskPct: $('calc-risk').value }; renderToday(); debounce(() => saveSetting('riskPct', $('calc-risk').value)); });
   }
 
   function computeCalc() {
@@ -240,15 +244,16 @@
     const move = Math.abs(target - entry), risk = Math.abs(entry - stop);
     let gain = move * per * size - fee, loss = risk * per * size + fee;
     if (isOpt && premium > 0) loss = Math.min(loss, premium * 100 * size);
-    const mr = maxRisk();
+    const mr = num($('calc-account').value) * num($('calc-risk').value) / 100;
     $('calc-maxrisk').textContent = money(mr);
 
     const ready = entry && target && stop && size && per;
     $('calc-gain').textContent = ready ? '+' + money(gain) : '$0.00';
     $('calc-loss').textContent = ready ? '−' + money(loss) : '$0.00';
     const pts = v => v.toFixed(2).replace(/\.00$/, '');
-    $('calc-gain-sub').textContent = !ready ? '' : isFut ? `${pts(move)} point move · after fees` : `$${move.toFixed(2)} move${isOpt ? ' · estimate' : ''}`;
-    $('calc-loss-sub').textContent = !ready ? '' : (isFut ? `${pts(risk)} points against you` : `$${risk.toFixed(2)} against you`) + (isOpt && premium > 0 ? ` · max ${money(premium * 100 * size)}` : '');
+    const ptWord = v => (Math.abs(v - 1) < 1e-9 ? 'point' : 'points');
+    $('calc-gain-sub').textContent = !ready ? '' : isFut ? `${pts(move)} ${ptWord(move)} move · after fees` : `$${move.toFixed(2)} move${isOpt ? ' · estimate' : ''}`;
+    $('calc-loss-sub').textContent = !ready ? '' : (isFut ? `${pts(risk)} ${ptWord(risk)} against you` : `$${risk.toFixed(2)} against you`) + (isOpt && premium > 0 ? ` · max ${money(premium * 100 * size)}` : '');
 
     const v = $('calc-verdict');
     if (!ready) { v.className = 'gd-verdict'; v.innerHTML = 'Enter entry, target, stop and size.'; return; }
