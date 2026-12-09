@@ -2459,6 +2459,11 @@ async function loadAccountData() {
     if (el('current-balance'))   el('current-balance').textContent   = balance.toFixed(2);
     if (el('real-pnl'))          el('real-pnl').textContent          = realPnL.toFixed(2);
 
+    // One balance for the whole site: the dashboard reads this same number
+    window.userDocData = window.userDocData || {};
+    if (userData.currentBalance != null) window.userDocData.currentBalance = userData.currentBalance;
+    if (typeof refreshAccountCard === 'function') refreshAccountCard();
+
   } catch (err) {
     console.error('Account load error:', err);
   }
