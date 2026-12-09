@@ -52,9 +52,7 @@ window.initializeApp = async function () {
   setupJournalModal();
   setupSettingsButtons();
   setupRoleBasedUI();
-  setupMarketOverviewUI();
   setupDarkMode(); // NEW: Dark mode toggle
-  setupExpandModal(); // NEW: Expand modal for Market Intelligence
   updateDashboard();
   showPage('dashboard');
 
@@ -96,7 +94,8 @@ async function loadAllData() {
     window.journalEntries = journalSnap.docs.map(d => ({ id: d.id, ...d.data() }));
 
     // Pull user settings (for Market Overview watchlist, etc.)
-    window.userSettings = (userDoc.exists && userDoc.data().settings) ? userDoc.data().settings : {};
+    window.userDocData  = userDoc.exists ? userDoc.data() : {};
+    window.userSettings = window.userDocData.settings || {};
   } catch (err) {
     console.error('Error loading data:', err);
   }
@@ -121,14 +120,7 @@ function showPage(page) {
   const target = document.getElementById(`${page}-page`);
   if (target) target.classList.add('active');
 
-  if (page === 'dashboard') {
-    updateDashboard();
-    renderMarketOverviewWidgets();
-    renderMarketIntelligence(); // NEW: Market Intelligence widgets
-    // Apply saved widget height
-    const savedHeight = window.userSettings.widgetHeight || 700;
-    applyWidgetHeight(savedHeight);
-  }
+  if (page === 'dashboard') updateDashboard();
   if (page === 'trades') displayTrades();
   if (page === 'reports') updateReport();
   if (page === 'playbooks') displayPlaybooks();
@@ -495,14 +487,16 @@ function updateDashboard() {
 
   const avgWinLoss = avgLoss > 0 ? (avgWin / avgLoss).toFixed(2) : '0.00';
 
-  document.getElementById('metric-net-pl').textContent = formatCurrency(totalPL);
-  document.getElementById('metric-net-pl').className = `metric-value ${totalPL >= 0 ? 'trade-positive' : 'trade-negative'}`;
+  // Headline metrics live on the Reports-style stats (elements are optional now)
+  const setText = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+  setText('metric-net-pl', formatCurrency(totalPL));
+  setText('metric-win-rate', winRate.toFixed(1) + '%');
+  setText('metric-expectancy', formatCurrency(expectancy));
+  setText('metric-profit-factor', profitFactor.toFixed(2));
+  setText('metric-max-drawdown', formatCurrency(maxDD));
+  setText('metric-avg-win-loss', avgWinLoss);
 
-  document.getElementById('metric-win-rate').textContent = winRate.toFixed(1) + '%';
-  document.getElementById('metric-expectancy').textContent = formatCurrency(expectancy);
-  document.getElementById('metric-profit-factor').textContent = profitFactor.toFixed(2);
-  document.getElementById('metric-max-drawdown').textContent = formatCurrency(maxDD);
-  document.getElementById('metric-avg-win-loss').textContent = avgWinLoss;
+  if (typeof renderDashboard === 'function') renderDashboard();
 
   renderEquityChart(trades);
   renderWinLossChart(wins.length, losses.length, trades.filter(t => t.outcome === 'breakeven').length);
@@ -513,21 +507,27 @@ function renderRecentTrades(trades) {
   const tbody = document.querySelector('#recent-trades-table tbody');
   if (!tbody) return;
   if (!trades.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:2rem;">No trades yet. Click "+ Add Trade" to get started.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:var(--text-secondary);padding:2rem;">No trades yet. Click "+ Log trade" to get started.</td></tr>';
     return;
   }
-  tbody.innerHTML = trades.map(t => `
+  const nums = (typeof getTradeNumbers === 'function') ? getTradeNumbers() : {};
+  const ord = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : (['th','st','nd','rd'][n % 10] || 'th'));
+  tbody.innerHTML = trades.map(t => {
+    const n = nums[t.id];
+    const numCell = n ? `<span class="trade-num ${n <= 2 ? 'ok' : 'over'}">${ord(n)}</span>` : '—';
+    return `
     <tr>
-      <td>${t.date || ''}${t.entryTime ? ' ' + t.entryTime : ''}</td>
-      <td><strong>${t.symbol || ''}</strong></td>
-      <td><span class="tag">${t.side || ''}</span></td>
+      <td>${escHtml(t.date || '')}${t.entryTime ? ' · ' + escHtml(t.entryTime.slice(0, 5)) : ''}</td>
+      <td><strong>${escHtml(t.symbol || '')}</strong></td>
+      <td><span class="tag">${escHtml(t.side || '')}</span></td>
       <td>${t.quantity || ''}</td>
       <td>${formatCurrency(t.entryPrice)}</td>
       <td>${formatCurrency(t.exitPrice)}</td>
       <td class="${t.pl >= 0 ? 'trade-positive' : 'trade-negative'}">${formatCurrency(t.pl)}</td>
-      <td>${t.strategy || '—'}</td>
-    </tr>
-  `).join('');
+      <td>${numCell}</td>
+      <td>${escHtml(t.strategy || '—')}</td>
+    </tr>`;
+  }).join('');
 }
 
 // ─── Trades Page ──────────────────────────────────────────────────────────────
@@ -648,83 +648,22 @@ function injectTradingViewWidget(containerId, scriptSrc, configObj) {
   }
 }
 
-function renderMarketOverviewWidgets() {
-  // Only render if dashboard containers exist
-  const chartEl = document.getElementById('tv-advanced-chart');
-  const heatEl  = document.getElementById('tv-heatmap');
-  if (!chartEl || !heatEl) return;
-
-  // Ticker Tape (Investopedia-style)
-  const tickerEl = document.getElementById('tv-ticker-tape');
-  if (tickerEl) {
-    injectTradingViewWidget('tv-ticker-tape',
-      'https://s3.tradingview.com/external-embedding/embed-widget-ticker-tape.js',
-      {
-        symbols: [
-          { proName: "NASDAQ:QQQ", title: "QQQ" },
-          { proName: "AMEX:SPY", title: "SPY" },
-          { proName: "NASDAQ:NVDA", title: "NVDA" },
-          { proName: "NASDAQ:AAPL", title: "AAPL" },
-          { proName: "CME_MINI:MNQ1!", title: "MNQ1!" },
-          { proName: "COMEX:GC1!", title: "GC1!" },
-          { proName: "FX:EURUSD", title: "EURUSD" }
-        ],
-        showSymbolLogo: true,
-        colorTheme: "dark",
-        isTransparent: false,
-        displayMode: "adaptive",
-        locale: "en"
-      }
-    );
-  }
-
-  // Advanced Chart: full toolbar (candles, Heikin Ashi, indicators, intervals)
-  injectTradingViewWidget('tv-advanced-chart',
-    'https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js',
-    {
-      width: "100%",
-      height: "700",
-      symbol: currentMarketSymbol,
-      interval: 'D',
-      timezone: 'America/New_York',
-      theme: 'dark',
-      style: '1',
-      locale: 'en',
-      allow_symbol_change: true,
-      hide_side_toolbar: false,
-      withdateranges: true,
-      watchlist: getMarketOverviewSymbols(),
-      details: true,
-      hotlist: false,
-      calendar: true,
-      support_host: 'https://www.tradingview.com'
-    }
-  );
-
-  // Heatmap
+// Sector heatmap: only loaded when the user opens it (saves load time)
+function renderHeatmap() {
+  const el = document.getElementById('tv-heatmap');
+  if (!el || el.dataset.loaded) return;
+  el.dataset.loaded = '1';
+  const dark = document.body.classList.contains('dark-mode');
   injectTradingViewWidget('tv-heatmap',
     'https://s3.tradingview.com/external-embedding/embed-widget-stock-heatmap.js',
     {
-      width: "100%",
-      height: "700",
-      exchange: 'US',
-      dataSource: 'SPX500',
-      grouping: 'sector',
-      blockSize: 'market_cap_basic',
-      blockColor: 'change',
-      locale: 'en',
-      colorTheme: 'dark',
-      hasTopBar: true,
-      isDataSetEnabled: true,
-      isZoomEnabled: true,
-      hasSymbolTooltip: true
+      width: '100%', height: '520', exchange: 'US', dataSource: 'SPX500',
+      grouping: 'sector', blockSize: 'market_cap_basic', blockColor: 'change',
+      locale: 'en', colorTheme: dark ? 'dark' : 'light', hasTopBar: true,
+      isDataSetEnabled: true, isZoomEnabled: true, hasSymbolTooltip: true
     }
   );
-
-  // Setup resize handles after widgets are injected
-  setTimeout(() => {
-    setupWidgetResizeHandles();
-  }, 100);
+  setTimeout(setupWidgetResizeHandles, 100);
 }
 
 // ─── Widget Resize Handles ────────────────────────────────────────────────────
@@ -2348,7 +2287,7 @@ function setupSettingsButtons() {
         await db.collection('users').doc(currentUser).set({ settings }, { merge: true });
 
         // Keep local copy in sync
-        window.userSettings = settings;
+        window.userSettings = { ...window.userSettings, ...settings };
 
         // Re-run every already-loaded trade through the P&L engine so P/L and
         // Fees reflect the new commission rate immediately, without a page reload.
@@ -2361,8 +2300,6 @@ function setupSettingsButtons() {
         if (currentPage === 'dashboard') updateDashboard();
         if (currentPage === 'reports')   updateReport();
 
-        setupMarketOverviewUI();
-        if (currentPage === 'dashboard') renderMarketOverviewWidgets();
 
         document.documentElement.style.setProperty('--primary-color', settings.brandColor);
         alert('Settings saved!');
@@ -2758,8 +2695,9 @@ function setupDarkMode() {
   if (!toggleBtn) return;
 
   // Load saved preference
+  // Dark is the default look; only stay light if the user switched it off
   const savedMode = localStorage.getItem('dark-mode');
-  if (savedMode === 'enabled') {
+  if (savedMode !== 'disabled') {
     document.body.classList.add('dark-mode');
     toggleBtn.textContent = '☀️ Light Mode';
   }
@@ -2776,482 +2714,4 @@ function setupDarkMode() {
       toggleBtn.textContent = '🌙 Dark Mode';
     }
   });
-}
-
-// ========================================
-// MARKET INTELLIGENCE WIDGETS
-// ========================================
-function setupExpandModal() {
-  const modal = document.getElementById('widget-expand-modal');
-  const closeBtn = document.getElementById('close-expand-modal');
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', () => {
-      modal.classList.remove('active');
-    });
-  }
-
-  if (modal) {
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) {
-        modal.classList.remove('active');
-      }
-    });
-  }
-}
-
-/**
- * startTimezoneClock()
- * TradingView's lightweight Economic Calendar / News embeds (embed-widget-events.js,
- * embed-widget-timeline.js) do NOT support a timezone override parameter — that only
- * exists on TradingView's separate Advanced Charting Library. These embeds always
- * display US Eastern Time for US-filtered events, and since they render inside a
- * cross-origin iframe we cannot rewrite their times from our own JS.
- *
- * Instead, this shows a live "ET now / your time now" badge above each widget so
- * every listed time (e.g. "13:00") has an immediate, correct conversion right next
- * to it. Updates once a minute.
- */
-function startTimezoneClock() {
-  const badgeIds = ['tz-badge-economic', 'tz-badge-news'];
-  const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local time';
-
-  function tick() {
-    const now = new Date();
-    const etTime = now.toLocaleTimeString('en-US', {
-      timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit'
-    });
-    const localTime = now.toLocaleTimeString('en-US', {
-      hour: '2-digit', minute: '2-digit'
-    });
-
-    const html = `🕐 Times below are <strong>Eastern Time (ET)</strong> — right now: <strong>${etTime} ET</strong> · your time (${localZone}): <strong>${localTime}</strong>`;
-
-    badgeIds.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) el.innerHTML = html;
-    });
-  }
-
-  tick();
-  if (window._tzClockInterval) clearInterval(window._tzClockInterval);
-  window._tzClockInterval = setInterval(tick, 60000);
-}
-
-function renderMarketIntelligence() {
-  // Use setTimeout to ensure containers are in DOM
-  setTimeout(() => {
-    console.log('📊 Rendering Market Intelligence widgets...');
-
-    startTimezoneClock(); // Show ET vs. local time — see note below
-
-    // Economic Calendar
-    const economicContainer = document.getElementById('tv-economic-calendar');
-    if (economicContainer) {
-      console.log('✅ Economic Calendar container found');
-      economicContainer.innerHTML = '';
-      const economicScript = document.createElement('script');
-      economicScript.type = 'text/javascript';
-      economicScript.src = 'https://s3.tradingview.com/external-embedding/embed-widget-events.js';
-      economicScript.async = true;
-      economicScript.innerHTML = JSON.stringify({
-        colorTheme: 'light',
-        isTransparent: false,
-        width: '100%',
-        height: '400',
-        locale: 'en',
-        importanceFilter: '-1,0,1',
-        countryFilter: 'us'
-      });
-      economicContainer.appendChild(economicScript);
-    } else {
-      console.error('❌ Economic Calendar container NOT found');
-    }
-
-    // Earnings Calendar - Custom API
-    renderEarningsCalendar();
-
-    // Market News
-    const newsContainer = document.getElementById('tv-market-news');
-    if (newsContainer) {
-      console.log('✅ Market News container found');
-      newsContainer.innerHTML = '';
-      const newsScript = document.createElement('script');
-      newsScript.type = 'text/javascript';
-      newsScript.src = 'https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';
-      newsScript.async = true;
-      newsScript.innerHTML = JSON.stringify({
-        feedMode: 'all_symbols',
-        colorTheme: 'light',
-        isTransparent: false,
-        displayMode: 'regular',
-        width: '100%',
-        height: '400',
-        locale: 'en'
-      });
-      newsContainer.appendChild(newsScript);
-    } else {
-      console.error('❌ Market News container NOT found');
-    }
-  }, 300);
-}
-
-// Expand Widget Modal
-async function expandWidget(type) {
-  const modal = document.getElementById('widget-expand-modal');
-  const title = document.getElementById('expand-modal-title');
-  const body = document.getElementById('expand-modal-body');
-  
-  // Clear previous content
-  body.innerHTML = '';
-  
-  // Set title
-  const titles = {
-    economic: '📅 Economic Calendar',
-    earnings: '📊 Earnings Calendar',
-    news: '📰 Market News'
-  };
-  title.textContent = titles[type];
-  
-  // Create expanded widget container
-  const expandedContainer = document.createElement('div');
-  expandedContainer.className = 'tv-widget-expanded';
-  expandedContainer.id = `expanded-${type}`;
-  body.appendChild(expandedContainer);
-  
-  // Inject full widget
-  if (type === 'economic') {
-    const script = document.createElement('script');
-    script.type = 'text/javascript';
-    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-events.js';
-    script.async = true;
-    script.innerHTML = JSON.stringify({
-      colorTheme: 'light',
-      isTransparent: false,
-      width: '100%',
-      height: '600',
-      locale: 'en',
-      importanceFilter: '-1,0,1',
-      countryFilter: 'us'
-    });
-    expandedContainer.appendChild(script);
-  } else if (type === 'earnings') {
-    // Show full week earnings calendar
-    expandedContainer.innerHTML = '<div style="padding: 2rem; text-align: center; color: #9ca3af;">Loading week earnings...</div>';
-
-    const API_KEY = 'd6ku209r01qmopd26eu0d6ku209r01qmopd26eug';
-
-    // Get Monday and Friday of current week
-    const today = new Date();
-    const dayOfWeek = today.getDay();
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-    const friday = new Date(monday);
-    friday.setDate(monday.getDate() + 4);
-
-    const from = monday.toISOString().split('T')[0];
-    const to = friday.toISOString().split('T')[0];
-
-    try {
-      const response = await fetch(`https://finnhub.io/api/v1/calendar/earnings?from=${from}&to=${to}&token=${API_KEY}`);
-      const data = await response.json();
-
-      if (!data || !data.earningsCalendar || data.earningsCalendar.length === 0) {
-        expandedContainer.innerHTML = '<div style="padding: 2rem; text-align: center; color: #9ca3af;">No earnings this week</div>';
-        return;
-      }
-
-      // Filter: Only symbols that look like US tickers (1-5 letters, no dots/special chars)
-      const usEarnings = data.earningsCalendar.filter(earning => {
-        const symbol = earning.symbol || '';
-        return /^[A-Z]{1,5}$/.test(symbol) && earning.hour && (earning.hour === 'bmo' || earning.hour === 'amc');
-      });
-
-      // Fetch company names for all symbols
-      const symbolsToFetch = [...new Set(usEarnings.map(e => e.symbol))];
-      const companyNames = {};
-
-      await Promise.all(
-        symbolsToFetch.map(async symbol => {
-          try {
-            const profileResponse = await fetch(`https://finnhub.io/api/v1/stock/profile2?symbol=${symbol}&token=${API_KEY}`);
-            const profileData = await profileResponse.json();
-            if (profileData && profileData.name && profileData.name.trim() !== '') {
-              companyNames[symbol] = profileData.name;
-            } else {
-              companyNames[symbol] = 'N/A';
-            }
-          } catch {
-            companyNames[symbol] = 'N/A';
-          }
-        })
-      );
-
-      // Group by date
-      const byDate = {};
-      usEarnings.forEach(earning => {
-        const date = earning.date;
-        if (!byDate[date]) {
-          byDate[date] = { preMarket: [], afterMarket: [] };
-        }
-        if (earning.hour === 'bmo') {
-          byDate[date].preMarket.push(earning);
-        } else if (earning.hour === 'amc') {
-          byDate[date].afterMarket.push(earning);
-        }
-      });
-
-      Object.keys(byDate).forEach(date => {
-        byDate[date].preMarket.sort((a, b) => a.symbol.localeCompare(b.symbol));
-        byDate[date].afterMarket.sort((a, b) => a.symbol.localeCompare(b.symbol));
-      });
-
-      let html = '<div style="padding: 1rem; max-height: 600px; overflow-y: auto;">';
-
-      const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-      const currentMonday = new Date(monday);
-
-      for (let i = 0; i < 5; i++) {
-        const date = new Date(currentMonday);
-        date.setDate(currentMonday.getDate() + i);
-        const dateStr = date.toISOString().split('T')[0];
-        const dayData = byDate[dateStr];
-
-        // Only show days with earnings
-        if (!dayData || (dayData.preMarket.length === 0 && dayData.afterMarket.length === 0)) {
-          continue;
-        }
-
-        html += `<div style="margin-bottom: 2rem;">`;
-        html += `<h4 style="color: var(--text-primary); margin-bottom: 1rem; padding-bottom: 0.5rem; border-bottom: 2px solid var(--border-color);">${weekdays[i]} - ${dateStr}</h4>`;
-
-        // Side-by-side columns
-        html += '<div style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">';
-
-        // Pre-Market Column
-        html += '<div>';
-        html += '<div style="font-weight: 600; color: #3b82f6; margin-bottom: 0.75rem; font-size: 0.95rem;">PRE-MARKET</div>';
-        if (dayData.preMarket.length > 0) {
-          html += '<div style="background: rgba(59, 130, 246, 0.03); border-radius: 6px; padding: 0.75rem;">';
-          dayData.preMarket.forEach((earning, idx) => {
-            const companyName = companyNames[earning.symbol] || 'N/A';
-            const border = idx < dayData.preMarket.length - 1 ? 'border-bottom: 1px solid var(--border-color);' : '';
-            html += `<div style="padding: 0.5rem 0; ${border}">`;
-            html += `<div style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.25rem;">${earning.symbol} — ${companyName}</div>`;
-            html += `<div style="color: var(--text-secondary); font-size: 0.875rem;">EPS Est: ${earning.epsEstimate || 'N/A'} | Last ER Move: N/A</div>`;
-            html += '</div>';
-          });
-          html += '</div>';
-        } else {
-          html += '<div style="color: var(--text-secondary); font-style: italic; padding: 0.5rem;">No pre-market earnings</div>';
-        }
-        html += '</div>';
-
-        // After-Market Column
-        html += '<div>';
-        html += '<div style="font-weight: 600; color: #10b981; margin-bottom: 0.75rem; font-size: 0.95rem;">AFTER-MARKET</div>';
-        if (dayData.afterMarket.length > 0) {
-          html += '<div style="background: rgba(16, 185, 129, 0.03); border-radius: 6px; padding: 0.75rem;">';
-          dayData.afterMarket.forEach((earning, idx) => {
-            const companyName = companyNames[earning.symbol] || 'N/A';
-            const border = idx < dayData.afterMarket.length - 1 ? 'border-bottom: 1px solid var(--border-color);' : '';
-            html += `<div style="padding: 0.5rem 0; ${border}">`;
-            html += `<div style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.25rem;">${earning.symbol} — ${companyName}</div>`;
-            html += `<div style="color: var(--text-secondary); font-size: 0.875rem;">EPS Est: ${earning.epsEstimate || 'N/A'} | Last ER Move: N/A</div>`;
-            html += '</div>';
-          });
-          html += '</div>';
-        } else {
-          html += '<div style="color: var(--text-secondary); font-style: italic; padding: 0.5rem;">No after-market earnings</div>';
-        }
-        html += '</div>';
-
-        html += '</div>'; // Close grid
-        html += '</div>'; // Close day container
-      }
-
-      html += '</div>';
-      expandedContainer.innerHTML = html;
-
-    } catch (error) {
-      console.error('Error fetching week earnings:', error);
-      expandedContainer.innerHTML = '<div style="padding: 2rem; text-align: center; color: #ef4444;">Failed to load week earnings</div>';
-    }
-  } else if (type === 'news') {
-    const script = document.createElement('script');
-    script.type = 'text/javascript';
-    script.src = 'https://s3.tradingview.com/external-embedding/embed-widget-timeline.js';
-    script.async = true;
-    script.innerHTML = JSON.stringify({
-      feedMode: 'all_symbols',
-      colorTheme: 'light',
-      isTransparent: false,
-      displayMode: 'regular',
-      width: '100%',
-      height: '600',
-      locale: 'en'
-    });
-    expandedContainer.appendChild(script);
-  }
-  
-  modal.classList.add('active');
-}
-
-function closeExpandModal() {
-  document.getElementById('widget-expand-modal').classList.remove('active');
-}
-
-// ========================================
-// ========================================
-// EARNINGS CALENDAR - FINNHUB API
-// ========================================
-// NOTE: A Nasdaq-public-API + free CORS proxy version was tried here but reverted —
-// Nasdaq's bot protection blocks bare proxy requests (their own official client
-// library needs Selenium just to manage cookies past it), so it failed outright
-// rather than just being less accurate. Back on Finnhub until a reliable free
-// alternative is confirmed working end-to-end.
-let weekEarningsData = null; // Store week data for expand modal
-
-async function renderEarningsCalendar() {
-  const earningsContainer = document.getElementById('tv-earnings-calendar');
-  if (!earningsContainer) {
-    console.error('❌ Earnings Calendar container NOT found');
-    return;
-  }
-
-  console.log('✅ Earnings Calendar container found');
-  earningsContainer.innerHTML = '<div style="padding: 1rem; color: #9ca3af; text-align: center;">Loading today\'s earnings...</div>';
-
-  try {
-    const today = new Date();
-    const API_KEY = 'd6ku209r01qmopd26eu0d6ku209r01qmopd26eug';
-
-    // Get current week (Monday to Friday)
-    const dayOfWeek = today.getDay();
-    const monday = new Date(today);
-    monday.setDate(today.getDate() - (dayOfWeek === 0 ? 6 : dayOfWeek - 1));
-    const friday = new Date(monday);
-    friday.setDate(monday.getDate() + 4);
-
-    const from = monday.toISOString().split('T')[0];
-    const to = friday.toISOString().split('T')[0];
-
-    const response = await fetch(`https://finnhub.io/api/v1/calendar/earnings?from=${from}&to=${to}&token=${API_KEY}`);
-    const weekData = await response.json();
-
-    if (!weekData || !weekData.earningsCalendar || weekData.earningsCalendar.length === 0) {
-      earningsContainer.innerHTML = '<div style="padding: 2rem; color: #9ca3af; text-align: center;">Loading earnings data...</div>';
-      return;
-    }
-
-    // Filter: Only symbols that look like US tickers (1-5 letters, no dots/special chars)
-    const allUsEarnings = weekData.earningsCalendar.filter(earning => {
-      const symbol = earning.symbol || '';
-      return /^[A-Z]{1,5}$/.test(symbol) && earning.hour && (earning.hour === 'bmo' || earning.hour === 'amc');
-    });
-
-    if (allUsEarnings.length === 0) {
-      earningsContainer.innerHTML = '<div style="padding: 2rem; color: #9ca3af; text-align: center;">Loading earnings data...</div>';
-      return;
-    }
-
-    // Try to find today's earnings first
-    const todayStr = today.toISOString().split('T')[0];
-    let usEarnings = allUsEarnings.filter(e => e.date === todayStr);
-    let displayDate = todayStr;
-    let displayLabel = "Today's Earnings";
-
-    // If no earnings today, find the next available day in the week
-    if (usEarnings.length === 0) {
-      const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-      for (let i = 1; i <= 7; i++) {
-        const nextDay = new Date(today);
-        nextDay.setDate(today.getDate() + i);
-        const nextDayStr = nextDay.toISOString().split('T')[0];
-        const nextDayEarnings = allUsEarnings.filter(e => e.date === nextDayStr);
-        if (nextDayEarnings.length > 0) {
-          usEarnings = nextDayEarnings;
-          displayDate = nextDayStr;
-          displayLabel = `Next Earnings\n${daysOfWeek[nextDay.getDay()]}`;
-          break;
-        }
-      }
-    }
-
-    // If still no earnings found in the next week
-    if (usEarnings.length === 0) {
-      earningsContainer.innerHTML = '<div style="padding: 2rem; color: #9ca3af; text-align: center;">Loading earnings data...</div>';
-      return;
-    }
-
-    // Fetch company names for all symbols
-    const symbolsToFetch = [...new Set(usEarnings.map(e => e.symbol))];
-    const companyNames = {};
-
-    await Promise.all(
-      symbolsToFetch.map(async symbol => {
-        try {
-          const profileResponse = await fetch(`https://finnhub.io/api/v1/stock/profile2?symbol=${symbol}&token=${API_KEY}`);
-          const profileData = await profileResponse.json();
-          if (profileData && profileData.name && profileData.name.trim() !== '') {
-            companyNames[symbol] = profileData.name;
-          } else {
-            companyNames[symbol] = 'N/A';
-          }
-        } catch {
-          companyNames[symbol] = 'N/A';
-        }
-      })
-    );
-
-    // Group by time (alphabetical sort since we don't have market cap data)
-    const preMarket = usEarnings.filter(e => e.hour === 'bmo').sort((a, b) => a.symbol.localeCompare(b.symbol));
-    const afterMarket = usEarnings.filter(e => e.hour === 'amc').sort((a, b) => a.symbol.localeCompare(b.symbol));
-
-    const maxDisplay = 5;
-
-    let html = '<div style="padding: 0.5rem; max-height: 220px; overflow-y: auto;">';
-    html += `<div style="font-weight: 600; color: var(--text-primary); margin-bottom: 0.75rem; padding: 0.5rem; white-space: pre-line;">${displayLabel}</div>`;
-
-    if (preMarket.length > 0) {
-      html += '<div style="padding: 0.5rem; background: rgba(59, 130, 246, 0.05); border-left: 3px solid #3b82f6; margin-bottom: 0.75rem;">';
-      html += '<div style="font-size: 0.75rem; color: #3b82f6; font-weight: 600; margin-bottom: 0.5rem;">PRE-MARKET</div>';
-
-      preMarket.slice(0, maxDisplay).forEach(earning => {
-        const companyName = companyNames[earning.symbol] || 'N/A';
-        html += `<div style="padding: 0.25rem 0; color: var(--text-primary); font-size: 0.875rem;">${earning.symbol} — ${companyName}</div>`;
-      });
-
-      if (preMarket.length > maxDisplay) {
-        html += `<div style="padding: 0.25rem 0; color: var(--text-secondary); font-size: 0.875rem;">+${preMarket.length - maxDisplay} more</div>`;
-      }
-
-      html += '</div>';
-    }
-
-    if (afterMarket.length > 0) {
-      html += '<div style="padding: 0.5rem; background: rgba(16, 185, 129, 0.05); border-left: 3px solid #10b981;">';
-      html += '<div style="font-size: 0.75rem; color: #10b981; font-weight: 600; margin-bottom: 0.5rem;">AFTER-MARKET</div>';
-
-      afterMarket.slice(0, maxDisplay).forEach(earning => {
-        const companyName = companyNames[earning.symbol] || 'N/A';
-        html += `<div style="padding: 0.25rem 0; color: var(--text-primary); font-size: 0.875rem;">${earning.symbol} — ${companyName}</div>`;
-      });
-
-      if (afterMarket.length > maxDisplay) {
-        html += `<div style="padding: 0.25rem 0; color: var(--text-secondary); font-size: 0.875rem;">+${afterMarket.length - maxDisplay} more</div>`;
-      }
-
-      html += '</div>';
-    }
-
-    html += '<div style="padding: 0.4rem 0.5rem 0; margin-top: 0.5rem; border-top: 1px solid var(--border-color, #e5e7eb); font-size: 0.72rem; color: var(--text-secondary, #9ca3af);">⚠️ BMO/AMC timing is unconfirmed for some tickers on the free data tier — verify against a primary source before trading around it.</div>';
-
-    html += '</div>';
-    earningsContainer.innerHTML = html;
-
-  } catch (error) {
-    console.error('Error fetching earnings data:', error);
-    earningsContainer.innerHTML = '<div style="padding: 1rem; color: #ef4444;">Failed to load earnings</div>';
-  }
 }
