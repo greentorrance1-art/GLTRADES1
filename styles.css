@@ -1216,3 +1216,10 @@ details.gd-section .tv-widget { height: 520px; min-height: 520px; margin-top: 14
     .gd-grid2 { grid-template-columns: 1fr 1fr; }
     .gd-span2 { grid-column: auto; }
 }
+
+.gd-plan-text { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+.gd-plan-text textarea { width: 100%; min-height: 64px; resize: vertical; border-radius: 12px; border: 1px solid var(--border-color); background: var(--gd-inset); color: var(--text-primary); padding: 12px 14px; font: inherit; font-size: 15px; line-height: 1.45; }
+.gd-plan-text textarea:focus { outline: 2px solid var(--gd-green); outline-offset: 1px; }
+.gd-row.tight-top { margin-top: 0; }
+.warn-text { color: var(--gd-amber) !important; }
+.good-text { color: var(--gd-green) !important; }
